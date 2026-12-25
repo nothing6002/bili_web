@@ -2672,6 +2672,50 @@
         }
     }
 
+    function syncMinDurationControls() {
+        if (els.durationFilter) {
+            els.durationFilter.querySelectorAll("[data-duration]").forEach((btn) => {
+                btn.classList.toggle("active", btn.dataset.duration === state.duration);
+            });
+        }
+        if (els.minDurationInput) els.minDurationInput.value = String(state.minDurationMinutes);
+        if (els.settingsMinDurationInput) els.settingsMinDurationInput.value = String(state.minDurationMinutes);
+        if (els.settingsMinDurationToggle) {
+            els.settingsMinDurationToggle.value = state.duration === "min" ? "on" : "off";
+        }
+    }
+
+    function setDurationFilter(mode, syncPref = true) {
+        state.duration = mode;
+        state.minDurationActive = mode === "min";
+        localStorage.setItem(STORAGE_KEYS.minDurationActive, state.minDurationActive ? "1" : "0");
+        syncMinDurationControls();
+        if (syncPref) {
+            scheduleUserDataSync({ prefs: currentPrefsSnapshot() });
+        }
+        renderGrid(true);
+    }
+
+    function applyMinDurationMinutes(rawValue, activateFilter = false) {
+        const val = Number(rawValue);
+        if (!Number.isFinite(val) || val < 0) return;
+        const clamped = Math.min(600, Math.round(val * 10) / 10);
+        state.minDurationMinutes = clamped;
+        localStorage.setItem(STORAGE_KEYS.minDurationMinutes, String(clamped));
+        if (els.minDurationInput && Number(els.minDurationInput.value) !== clamped) {
+            els.minDurationInput.value = String(clamped);
+        }
+        if (els.settingsMinDurationInput && Number(els.settingsMinDurationInput.value) !== clamped) {
+            els.settingsMinDurationInput.value = String(clamped);
+        }
+        if (activateFilter) {
+            setDurationFilter("min");
+        } else {
+            scheduleUserDataSync({ prefs: currentPrefsSnapshot() });
+            if (state.duration === "min") renderGrid(true);
+        }
+    }
+
     // ==================== Event Bindings ====================
     function bindEvents() {
         // Channel tabs
@@ -2841,50 +2885,6 @@
             els.searchClearBtn.classList.add("hidden");
             renderGrid(true);
         });
-
-        function syncMinDurationControls() {
-            if (els.durationFilter) {
-                els.durationFilter.querySelectorAll("[data-duration]").forEach((btn) => {
-                    btn.classList.toggle("active", btn.dataset.duration === state.duration);
-                });
-            }
-            if (els.minDurationInput) els.minDurationInput.value = String(state.minDurationMinutes);
-            if (els.settingsMinDurationInput) els.settingsMinDurationInput.value = String(state.minDurationMinutes);
-            if (els.settingsMinDurationToggle) {
-                els.settingsMinDurationToggle.value = state.duration === "min" ? "on" : "off";
-            }
-        }
-
-        function setDurationFilter(mode, syncPref = true) {
-            state.duration = mode;
-            state.minDurationActive = mode === "min";
-            localStorage.setItem(STORAGE_KEYS.minDurationActive, state.minDurationActive ? "1" : "0");
-            syncMinDurationControls();
-            if (syncPref) {
-                scheduleUserDataSync({ prefs: currentPrefsSnapshot() });
-            }
-            renderGrid(true);
-        }
-
-        function applyMinDurationMinutes(rawValue, activateFilter = false) {
-            const val = Number(rawValue);
-            if (!Number.isFinite(val) || val < 0) return;
-            const clamped = Math.min(600, Math.round(val * 10) / 10);
-            state.minDurationMinutes = clamped;
-            localStorage.setItem(STORAGE_KEYS.minDurationMinutes, String(clamped));
-            if (els.minDurationInput && Number(els.minDurationInput.value) !== clamped) {
-                els.minDurationInput.value = String(clamped);
-            }
-            if (els.settingsMinDurationInput && Number(els.settingsMinDurationInput.value) !== clamped) {
-                els.settingsMinDurationInput.value = String(clamped);
-            }
-            if (activateFilter) {
-                setDurationFilter("min");
-            } else {
-                scheduleUserDataSync({ prefs: currentPrefsSnapshot() });
-                if (state.duration === "min") renderGrid(true);
-            }
-        }
 
         els.durationFilter.querySelectorAll(".seg-btn").forEach((btn) => {
             btn.addEventListener("click", () => {
