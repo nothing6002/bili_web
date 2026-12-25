@@ -117,6 +117,8 @@
         initTimer: null,
         isLoadingInitial: false,
         initRetryCount: 0,
+        prefetchedNext: null,
+        isPrefetchingNext: false,
         syncTimer: null,
         pendingSyncPatch: {},
         remoteES: null,
@@ -1525,6 +1527,15 @@
             els.pagesPerBatchSelect.value = String(status.pages_per_batch);
         }
 
+        if (
+            state.channel === "rcmd" &&
+            status.next_ready_in_buffer &&
+            !state.prefetchedNext &&
+            !state.isPrefetchingNext
+        ) {
+            prefetchNextToClient();
+        }
+
         updateAuthUI(status.auth);
         updateCacheStats();
     }
@@ -2041,6 +2052,21 @@
         }
     }
 
+    async function prefetchNextToClient() {
+        if (state.channel !== "rcmd" || state.prefetchedNext || state.isPrefetchingNext) return;
+        state.isPrefetchingNext = true;
+        try {
+            const { ok, data } = await apiFetch("/api/feed/peek-next");
+            if (ok && data.ready && data.batch && data.batch.id !== state.rcmdBatch?.id) {
+                state.prefetchedNext = data.batch;
+            }
+        } catch {
+            // Silent ignore; switchToNextBatch will fall back to POST /api/feed/next
+        } finally {
+            state.isPrefetchingNext = false;
+        }
+    }
+
     async function switchToNextBatch() {
         if (state.channel === "discovery") {
             await fetchDiscoveryBatch(false);
@@ -2060,6 +2086,37 @@
         }
 
         if (state.isLoadingBatch) return;
+
+        // Instant 0ms WAN switch when next batch was already prefetched into browser memory
+        if (state.prefetchedNext && state.prefetchedNext.id !== state.rcmdBatch?.id) {
+            const instantBatch = state.prefetchedNext;
+            state.prefetchedNext = null;
+            state.rcmdBatch = instantBatch;
+            state.batch = instantBatch;
+            state.hiddenBvids.clear();
+            renderGrid(true);
+            snapToFirstVideo();
+            updateChannelControlsUI();
+            showToast(`已秒切到第 ${instantBatch.id} 批（${instantBatch.count} 个视频）`, "success");
+
+            apiFetch("/api/feed/next", { method: "POST" })
+                .then(({ ok, data }) => {
+                    if (ok && data.ok) {
+                        if (data.batch && data.batch.id !== instantBatch.id) {
+                            state.rcmdBatch = data.batch;
+                            if (state.channel === "rcmd") {
+                                state.batch = data.batch;
+                                renderGrid(true);
+                                snapToFirstVideo();
+                            }
+                        }
+                        if (data.status) updateStatusUI(data.status);
+                    }
+                })
+                .catch(() => {});
+            return;
+        }
+
         state.isLoadingBatch = true;
         els.nextBatchBtn.disabled = true;
         els.bottomNextBtn.disabled = true;
@@ -2106,6 +2163,7 @@
             return;
         }
         if (state.channel !== "rcmd") return;
+        state.prefetchedNext = null;
 
         try {
             const { ok, data } = await apiFetch("/api/feed/prev", { method: "POST" });
@@ -2358,7 +2416,10 @@
                             body: JSON.stringify({ bvid: v.bvid }),
                         });
                         if (ok && data.ok) showToast("已在电脑浏览器打开", "success");
-                        else showToast(data.error || "打开失败", "error");
+                        else if (data.cloud_mode && state.focusedIndex >= 0) {
+                            openPreviewAt(state.focusedIndex);
+                            showToast("云端模式已自动切换为站内弹窗预览", "info");
+                        } else showToast(data.error || "打开失败", "error");
                     } catch {
                         showToast("打开视频请求失败", "error");
                     }
@@ -2534,6 +2595,7 @@
                 if (data.auth) updateAuthUI(data.auth);
                 showToast(data.message || "登录成功！正在加载个性化推荐...", "success");
                 state.rcmdBatch = null;
+                state.prefetchedNext = null;
                 state.batch = null;
                 state.channels.following = { history: [], cursor: -1, nextOffset: "", hasMore: true };
                 state.channels.toview = { batch: null };
@@ -2593,6 +2655,7 @@
                     data.auth?.is_login ? "success" : "info"
                 );
                 state.rcmdBatch = null;
+                state.prefetchedNext = null;
                 state.batch = null;
                 state.channels.following = { history: [], cursor: -1, nextOffset: "", hasMore: true };
                 state.channels.toview = { batch: null };

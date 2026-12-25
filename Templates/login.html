@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BiliFeed · 访问验证</title>
+    <style>
+        *, *::before, *::after { box-sizing: border-box; }
+        html, body {
+            margin: 0;
+            min-height: 100%;
+            background: #0e1015;
+            color: #eef1f7;
+            font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .login-card {
+            width: 100%;
+            max-width: 390px;
+            background: #191d28;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 16px;
+            padding: 28px 24px 24px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+        }
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 20px;
+            font-weight: 800;
+            margin-bottom: 6px;
+        }
+        .brand-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #fb7299, #00aeec);
+            box-shadow: 0 0 12px rgba(251, 114, 153, 0.65);
+        }
+        .subtitle {
+            font-size: 13px;
+            color: #93a0b8;
+            margin: 0 0 20px;
+        }
+        .error-box {
+            margin-bottom: 14px;
+            padding: 10px 12px;
+            border-radius: 10px;
+            background: rgba(239, 68, 68, 0.14);
+            border: 1px solid rgba(239, 68, 68, 0.4);
+            color: #fca5a5;
+            font-size: 13px;
+        }
+        label {
+            display: block;
+            font-size: 13px;
+            font-weight: 600;
+            color: #cbd5e1;
+            margin-bottom: 8px;
+        }
+        input[type="password"] {
+            width: 100%;
+            padding: 11px 13px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: #12151f;
+            color: #eef1f7;
+            font-size: 15px;
+            outline: none;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        input[type="password"]:focus {
+            border-color: #00aeec;
+            box-shadow: 0 0 0 3px rgba(0, 174, 236, 0.2);
+        }
+        button {
+            width: 100%;
+            margin-top: 16px;
+            padding: 11px 16px;
+            border: none;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #fb7299, #f45a8d);
+            color: #fff;
+            font-size: 15px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: opacity 0.15s, transform 0.1s;
+        }
+        button:hover { opacity: 0.94; }
+        button:active { transform: scale(0.99); }
+        .hint {
+            margin-top: 14px;
+            text-align: center;
+            font-size: 12px;
+            color: #69758d;
+        }
+    </style>
+</head>
+<body>
+    <form class="login-card" method="POST" action="{{ url_for('login_page') }}">
+        <div class="brand">
+            <span class="brand-dot"></span>
+            <span>BiliFeed</span>
+        </div>
+        <p class="subtitle">私有服务访问验证</p>
+
+        {% if error %}
+        <div class="error-box">{{ error }}</div>
+        {% endif %}
+
+        <input type="hidden" name="next" value="{{ next_url }}">
+        <label for="password">访问密码</label>
+        <input id="password" name="password" type="password" placeholder="请输入访问密码" autocomplete="current-password" autofocus required>
+        <button type="submit">进入 BiliFeed</button>
+        <div class="hint">登录状态将在本设备保持 {{ session_days|default(90) }} 天</div>
+    </form>
+</body>
+</html>

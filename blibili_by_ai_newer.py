@@ -12,8 +12,21 @@ import re
 import socket
 import threading
 import webbrowser
-from flask import Flask, Response, jsonify, render_template, request, stream_with_context
+from flask import Flask, Response, jsonify, make_response, redirect, render_template, request, stream_with_context, url_for
 
+from access_gate import (
+    GATE_COOKIE_NAME,
+    REMOTE_TOKEN_TTL_SEC,
+    SESSION_TTL_DAYS,
+    SESSION_TTL_SEC,
+    check_rate_limit,
+    clear_failures,
+    is_gate_enabled,
+    make_token,
+    record_failure,
+    verify_password,
+    verify_token,
+)
 from app_paths import AUTH_STATE_PATH, COOKIE_PATH, USER_DATA_PATH, migrate_legacy_private_files
 from bili_client import BiliApiError, BiliClient
 from discovery import DiscoveryEngine, TOPIC_POOLS
@@ -48,6 +61,10 @@ feed_manager = FeedManager(
 discovery_engine = DiscoveryEngine(client=bili_client)
 user_store = UserDataStore(path=USER_DATA_PATH)
 
+CLOUD_MODE = os.environ.get("BILIFEED_CLOUD_MODE", "0") in ("1", "true", "yes")
+_bg_lock = threading.Lock()
+_bg_started = False
+
 _BVID_RE = re.compile(r"^BV[0-9A-Za-z]{6,20}$")
 _ALLOWED_REMOTE_ACTIONS = {
     "up",
@@ -67,6 +84,93 @@ _ALLOWED_REMOTE_ACTIONS = {
     "preview_next",
     "scroll_top",
 }
+
+
+def _safe_next_url(raw: str) -> str:
+    target = (raw or "").strip()
+    if target.startswith("/") and not target.startswith("//"):
+        return target
+    return "/"
+
+
+@app.before_request
+def _enforce_access_gate():
+    if not is_gate_enabled():
+        return None
+    if request.path in ("/login", "/logout", "/healthz"):
+        return None
+
+    # Seamless QR handoff for /remote?token=...
+    if request.path == "/remote":
+        qr_token = (request.args.get("token") or "").strip()
+        if qr_token and verify_token(qr_token, "remote_qr"):
+            resp = make_response(redirect(url_for("remote_page")))
+            resp.set_cookie(
+                GATE_COOKIE_NAME,
+                make_token("session", SESSION_TTL_SEC),
+                max_age=SESSION_TTL_SEC,
+                httponly=True,
+                samesite="Lax",
+                secure=request.is_secure,
+            )
+            return resp
+
+    if verify_token(request.cookies.get(GATE_COOKIE_NAME, ""), "session"):
+        return None
+
+    if request.path.startswith("/api/"):
+        return jsonify({"ok": False, "error": "未通过门禁认证", "auth_required": True}), 401
+
+    next_path = request.full_path.rstrip("?") if request.query_string else request.path
+    return redirect(url_for("login_page", next=_safe_next_url(next_path)))
+
+
+@app.route("/healthz", methods=["GET"])
+def healthz():
+    return jsonify({"ok": True, "cloud_mode": CLOUD_MODE})
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login_page():
+    if not is_gate_enabled():
+        return redirect("/")
+    next_url = _safe_next_url(request.values.get("next") or "/")
+    if request.method == "GET":
+        if verify_token(request.cookies.get(GATE_COOKIE_NAME, ""), "session"):
+            return redirect(next_url)
+        return render_template("login.html", error="", next_url=next_url, session_days=SESSION_TTL_DAYS)
+
+    client_ip = request.remote_addr or "unknown"
+    if not check_rate_limit(client_ip):
+        return render_template(
+            "login.html", error="尝试次数过多，请 10 分钟后再试", next_url=next_url, session_days=SESSION_TTL_DAYS
+        ), 429
+
+    pwd = request.form.get("password") or ""
+    if not verify_password(pwd):
+        record_failure(client_ip)
+        return render_template(
+            "login.html", error="访问密码错误，请重试", next_url=next_url, session_days=SESSION_TTL_DAYS
+        ), 401
+
+    clear_failures(client_ip)
+    resp = make_response(redirect(next_url))
+    resp.set_cookie(
+        GATE_COOKIE_NAME,
+        make_token("session", SESSION_TTL_SEC),
+        max_age=SESSION_TTL_SEC,
+        httponly=True,
+        samesite="Lax",
+        secure=request.is_secure,
+    )
+    return resp
+
+
+@app.route("/logout", methods=["GET", "POST"])
+def logout_page():
+    resp = make_response(redirect("/login" if is_gate_enabled() else "/"))
+    resp.delete_cookie(GATE_COOKIE_NAME)
+    return resp
 
 
 @app.route("/")
@@ -89,6 +193,11 @@ def api_status():
 def api_feed_current():
     wait = request.args.get("wait", "0") in ("1", "true", "yes")
     return jsonify(feed_manager.get_current(wait_timeout=4.0 if wait else 0.0))
+
+
+@app.route("/api/feed/peek-next", methods=["GET"])
+def api_feed_peek_next():
+    return jsonify(feed_manager.peek_next())
 
 
 @app.route("/api/feed/next", methods=["POST"])
@@ -348,9 +457,18 @@ def remote_page():
 @app.route("/api/remote/info", methods=["GET"])
 def api_remote_info():
     lan_ip = _detect_lan_ip()
-    port = request.host.rsplit(":", 1)[-1] if ":" in request.host else os.environ.get("PORT", "5000")
-    host_for_qr = f"{lan_ip}:{port}" if lan_ip else request.host
-    remote_url = f"http://{host_for_qr}/remote"
+    host_header = request.host or ""
+    is_local_host = host_header.startswith("127.0.0.1") or host_header.startswith("localhost")
+    if is_local_host and lan_ip:
+        port = host_header.rsplit(":", 1)[-1] if ":" in host_header else os.environ.get("PORT", "5000")
+        origin = f"http://{lan_ip}:{port}"
+    else:
+        origin = f"{request.scheme}://{host_header}" if host_header else f"http://{lan_ip or '127.0.0.1'}:5000"
+
+    remote_url = f"{origin}/remote"
+    if is_gate_enabled():
+        remote_url = f"{remote_url}?token={make_token('remote_qr', REMOTE_TOKEN_TTL_SEC)}"
+
     return jsonify(
         {
             "ok": True,
@@ -397,6 +515,11 @@ def api_remote_state():
 @app.route("/api/remote/open-bili", methods=["POST"])
 def api_remote_open_bili():
     """Open a verified Bilibili video directly in the PC browser (bypasses popup blockers)."""
+    if CLOUD_MODE:
+        return (
+            jsonify({"ok": False, "cloud_mode": True, "error": "云端模式下请使用站内预览或在电脑端直接点击打开"}),
+            400,
+        )
     body = request.get_json(silent=True) or {}
     bvid = (body.get("bvid") or "").strip()
     if not _BVID_RE.match(bvid):
@@ -446,9 +569,19 @@ def _detect_lan_ip() -> str:
         return ""
 
 
-def main() -> None:
+def init_background_services() -> None:
+    """Idempotently start cookie auto-refresh daemon and initial feed preload once per process."""
+    global _bg_started
+    with _bg_lock:
+        if _bg_started:
+            return
+        _bg_started = True
     _start_cookie_refresh_daemon()
     feed_manager.start_initial_preload()
+
+
+def main() -> None:
+    init_background_services()
 
     host = os.environ.get("HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", "5000"))

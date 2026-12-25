@@ -230,6 +230,16 @@ class FeedManager:
             "status": status,
         }
 
+    def peek_next(self) -> Dict[str, Any]:
+        """Return the preloaded next batch without advancing the server cursor."""
+        with self._cond:
+            if 0 <= self._cursor < len(self._history) - 1:
+                nxt = self._history[self._cursor + 1]
+                return {"ok": True, "ready": True, "batch": nxt}
+            if self._next_batch is not None:
+                return {"ok": True, "ready": True, "batch": self._next_batch}
+        return {"ok": True, "ready": False, "batch": None}
+
     def next_batch(self, wait_timeout: float = 20.0) -> Dict[str, Any]:
         """Advance to the next batch (instant if in history or preloaded buffer)."""
         need_bg_preload = False
