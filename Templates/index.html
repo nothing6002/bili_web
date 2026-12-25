@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="referrer" content="no-referrer">
+    <title>BiliFeed · B站推荐视频浏览</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v=asset_v|default(0)) }}">
+</head>
+<body>
+    <!-- Sticky Top Navigation -->
+    <header class="topbar">
+        <div class="topbar-inner">
+            <div class="brand-group">
+                <div class="brand-logo" title="BiliFeed 推荐流">
+                    <span class="brand-dot"></span>
+                    <span class="brand-name">BiliFeed</span>
+                </div>
+                <div class="batch-meta" id="batchMeta">正在初始化...</div>
+            </div>
+
+            <div class="topbar-actions">
+                <button type="button" class="status-pill" id="preloadPill" title="点击手动触发或重试后台备货">
+                    <span class="status-indicator" id="preloadDot"></span>
+                    <span id="preloadText">检查状态...</span>
+                </button>
+
+                <button type="button" class="auth-pill" id="authPill" title="管理 B 站登录状态 / Cookie">
+                    <img class="auth-avatar hidden" id="authAvatar" alt="" referrerpolicy="no-referrer">
+                    <span class="auth-dot" id="authDot"></span>
+                    <span id="authText">检测登录...</span>
+                </button>
+
+                <div class="nav-btn-group">
+                    <button type="button" class="btn btn-ghost" id="prevBatchBtn" disabled title="返回上一批 (Alt+B 或 [)">
+                        ← 上一批
+                    </button>
+                    <button type="button" class="btn btn-primary" id="nextBatchBtn" title="切换到下一批推荐 (Alt+M)">
+                        <span id="nextBatchLabel">下一批</span>
+                        <kbd class="btn-kbd">Alt+M</kbd>
+                    </button>
+                </div>
+
+                <div class="icon-btn-group">
+                    <button type="button" class="icon-btn" id="watchLaterBtn" title="稍后再看清单">
+                        <span>📌</span>
+                        <span class="badge hidden" id="watchLaterBadge">0</span>
+                    </button>
+                    <button type="button" class="icon-btn" id="settingsBtn" title="设置与屏蔽词">⚙</button>
+                    <button type="button" class="icon-btn" id="remoteBtn" title="手机遥控器 (R)">
+                        <span>📱</span>
+                        <span class="badge hidden" id="remoteBadge">0</span>
+                    </button>
+                    <button type="button" class="icon-btn" id="helpBtn" title="快捷键说明 (?)">?</button>
+                    <button type="button" class="icon-btn" id="themeBtn" title="切换深色 / 浅色主题">🌙</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Channel Switcher Bar -->
+        <nav class="channel-bar" aria-label="频道切换">
+            <div class="channel-bar-inner">
+                <div class="channel-tabs" id="channelTabs" role="tablist">
+                    <button type="button" class="channel-tab active" data-channel="rcmd" role="tab" title="快捷键 1">
+                        <span>🔥</span><span>首页推荐</span>
+                    </button>
+                    <button type="button" class="channel-tab tab-discovery" data-channel="discovery" role="tab" title="跳出信息茧房：高质量 AI / 逆向 / 计算机 (快捷键 2)">
+                        <span>🧠</span><span>破茧·硬核</span>
+                    </button>
+                    <button type="button" class="channel-tab" data-channel="following" role="tab" title="已关注 UP 主最新视频 (快捷键 3)">
+                        <span>⭐</span><span>关注动态</span>
+                    </button>
+                    <button type="button" class="channel-tab" data-channel="popular" role="tab" title="全站综合热门 (快捷键 4)">
+                        <span>📈</span><span>综合热门</span>
+                    </button>
+                    <button type="button" class="channel-tab" data-channel="toview" role="tab" title="B 站账号官方稍后再看列表 (快捷键 5)">
+                        <span>📌</span><span>官方稍后再看</span>
+                    </button>
+                </div>
+                <div class="channel-hint" id="channelHint">快捷键 <kbd>1</kbd>-<kbd>5</kbd> 切频道 · <kbd>I</kbd> AI 速览 · 悬停封面快进预览</div>
+            </div>
+        </nav>
+
+        <!-- Discovery (Break Echo Chamber) Controls -->
+        <div class="discovery-bar hidden" id="discoveryBar">
+            <div class="discovery-bar-inner">
+                <div class="segmented" id="discoveryTrackControl" role="group" aria-label="硬核领域">
+                    <button type="button" class="seg-btn active" data-track="all">🌐 综合硬核</button>
+                    <button type="button" class="seg-btn" data-track="ai">🤖 AI / 大模型</button>
+                    <button type="button" class="seg-btn" data-track="reverse">🔓 逆向 / 安全</button>
+                    <button type="button" class="seg-btn" data-track="cs">💻 计算机 / 系统</button>
+                </div>
+
+                <select id="discoveryDaysSelect" class="select-control" aria-label="时间范围">
+                    <option value="90">近 90 天</option>
+                    <option value="180">近半年</option>
+                    <option value="365" selected>近 1 年</option>
+                    <option value="0">不限时间 (经典)</option>
+                </select>
+
+                <select id="discoverySortSelect" class="select-control" aria-label="探索排序">
+                    <option value="smart" selected>干货质量加权</option>
+                    <option value="stow">收藏最多 (干货)</option>
+                    <option value="pubdate">最新发布 (前沿)</option>
+                </select>
+
+                <div class="discovery-search">
+                    <input
+                        type="search"
+                        id="discoveryQueryInput"
+                        placeholder="全站深挖自定义关键词（如 eBPF / vLLM / IDA…）"
+                        autocomplete="off"
+                    >
+                    <button type="button" class="btn btn-sm btn-primary" id="discoveryQueryBtn">探索</button>
+                    <button type="button" class="btn btn-sm btn-ghost hidden" id="discoveryQueryClearBtn">恢复专题</button>
+                </div>
+
+                <div class="discovery-topics" id="discoveryTopics"></div>
+            </div>
+        </div>
+
+        <!-- Filter & Sort Toolbar -->
+        <div class="toolbar">
+            <div class="toolbar-inner">
+                <div class="search-box">
+                    <span class="search-icon">🔍</span>
+                    <input
+                        type="search"
+                        id="searchInput"
+                        placeholder="搜索当前批次标题或 UP 主… (按 / 聚焦)"
+                        autocomplete="off"
+                    >
+                    <button type="button" class="search-clear hidden" id="searchClearBtn" aria-label="清空搜索">✕</button>
+                </div>
+
+                <div class="segmented" id="durationFilter" role="group" aria-label="时长筛选">
+                    <button type="button" class="seg-btn active" data-duration="all">全部时长</button>
+                    <button type="button" class="seg-btn" data-duration="short">&lt;5分</button>
+                    <button type="button" class="seg-btn" data-duration="medium">5-20分</button>
+                    <button type="button" class="seg-btn" data-duration="long">&gt;20分</button>
+                    <div class="seg-custom-min" id="minDurationBtn" data-duration="min" role="button" tabindex="0" title="筛选时长大于指定分钟数的视频">
+                        <span>&gt;</span>
+                        <input
+                            type="number"
+                            id="minDurationInput"
+                            class="min-duration-input"
+                            value="2"
+                            min="0.5"
+                            max="600"
+                            step="0.5"
+                            aria-label="最小时长（分钟）"
+                        >
+                        <span>分</span>
+                    </div>
+                </div>
+
+                <div class="chip-group">
+                    <button type="button" class="chip-btn" id="hideWatchedChip">隐藏已看</button>
+                    <button type="button" class="chip-btn" id="highLikeChip">高赞优先</button>
+                </div>
+
+                <div class="toolbar-right">
+                    <select id="sortSelect" class="select-control" aria-label="排序方式">
+                        <option value="default">默认推荐</option>
+                        <option value="view">播放量最高</option>
+                        <option value="like">点赞数最高</option>
+                        <option value="danmaku">弹幕数最多</option>
+                        <option value="duration_desc">时长最长</option>
+                        <option value="duration_asc">时长最短</option>
+                        <option value="newest">最新发布</option>
+                    </select>
+
+                    <div class="segmented density-control" id="densityControl" role="group" aria-label="卡片密度">
+                        <button type="button" class="seg-btn" data-density="large" title="大卡片">大</button>
+                        <button type="button" class="seg-btn active" data-density="medium" title="标准密度">中</button>
+                        <button type="button" class="seg-btn" data-density="compact" title="紧凑密度">密</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="main-wrap">
+        <!-- Auth Expiry Warning Banner -->
+        <section class="notice-banner hidden" id="authBanner">
+            <div class="notice-content">
+                <span class="notice-icon">⚠️</span>
+                <span id="authBannerText">检测到当前 Cookie 已失效，目前展示的是游客推荐。</span>
+            </div>
+            <div class="notice-actions">
+                <button type="button" class="btn btn-sm btn-primary" id="bannerQrBtn">扫码登录</button>
+                <button type="button" class="btn btn-sm btn-ghost" id="bannerCookieBtn">粘贴 Cookie</button>
+                <button type="button" class="icon-btn icon-btn-sm" id="bannerCloseBtn" title="暂时关闭">✕</button>
+            </div>
+        </section>
+
+        <!-- Error Banner -->
+        <section class="error-banner hidden" id="errorBanner">
+            <div class="notice-content">
+                <span class="notice-icon">❗</span>
+                <span id="errorBannerText"></span>
+            </div>
+            <button type="button" class="btn btn-sm btn-primary" id="errorRetryBtn">重试拉取</button>
+        </section>
+
+        <!-- Active Filter Summary -->
+        <div class="filter-summary hidden" id="filterSummary">
+            <span id="filterSummaryText"></span>
+            <button type="button" class="link-btn" id="resetFiltersBtn">重置筛选</button>
+        </div>
+
+        <!-- Video Grid -->
+        <section class="video-grid density-medium" id="videoGrid" aria-live="polite"></section>
+
+        <!-- Empty State -->
+        <section class="empty-state hidden" id="emptyState">
+            <div class="empty-icon">📺</div>
+            <h2 id="emptyTitle">没有符合条件的视频</h2>
+            <p id="emptySubtitle">试试清空搜索条件，或者直接加载下一批推荐视频。</p>
+            <div class="empty-actions">
+                <button type="button" class="btn btn-ghost" id="emptyResetBtn">重置筛选</button>
+                <button type="button" class="btn btn-primary" id="emptyNextBtn">加载下一批 (Alt+M)</button>
+            </div>
+        </section>
+
+        <!-- Bottom Action Bar -->
+        <section class="bottom-bar" id="bottomBar">
+            <button type="button" class="btn btn-ghost btn-lg" id="bottomPrevBtn" disabled>← 上一批</button>
+            <button type="button" class="btn btn-primary btn-lg" id="bottomNextBtn">
+                <span id="bottomNextText">加载下一批推荐视频 (Alt + M)</span>
+            </button>
+            <button type="button" class="btn btn-ghost btn-lg" id="scrollTopBtn">↑ 回到顶部</button>
+        </section>
+    </main>
+
+    <!-- Embedded Video Preview Modal -->
+    <div class="modal-backdrop hidden" id="previewModal" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
+        <div class="modal modal-xl">
+            <div class="modal-header">
+                <div class="preview-title-wrap">
+                    <h3 id="previewTitle">视频预览</h3>
+                    <div class="preview-sub" id="previewSub"></div>
+                </div>
+                <div class="modal-header-actions">
+                    <a class="btn btn-sm btn-primary" id="previewOpenBili" href="#" target="_blank" rel="noopener noreferrer">
+                        在 B 站打开原页 ↗
+                    </a>
+                    <button type="button" class="btn btn-sm btn-ghost" id="previewSummaryBtn">✨ AI 速览</button>
+                    <button type="button" class="btn btn-sm btn-ghost" id="previewWatchLaterBtn">📌 稍后再看</button>
+                    <button type="button" class="icon-btn" data-close-modal="previewModal" aria-label="关闭">✕</button>
+                </div>
+            </div>
+            <div class="preview-player-box">
+                <iframe
+                    id="previewIframe"
+                    src="about:blank"
+                    scrolling="no"
+                    frameborder="0"
+                    allow="autoplay; fullscreen"
+                    allowfullscreen
+                ></iframe>
+            </div>
+            <div class="modal-footer preview-footer">
+                <button type="button" class="btn btn-ghost btn-sm" id="previewPrevBtn">← 上一个视频</button>
+                <span class="muted-hint">提示：站内嵌入播放器默认清晰度受 B 站限制，高清/完整弹幕可点右上角「在 B 站打开原页」</span>
+                <button type="button" class="btn btn-ghost btn-sm" id="previewNextBtn">下一个视频 →</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- AI Video Summary Modal -->
+    <div class="modal-backdrop hidden" id="summaryModal" role="dialog" aria-modal="true" aria-labelledby="summaryModalTitle">
+        <div class="modal modal-lg">
+            <div class="modal-header">
+                <div class="preview-title-wrap">
+                    <h3 id="summaryModalTitle">✨ AI 视频速览</h3>
+                    <div class="preview-sub" id="summaryModalSub"></div>
+                </div>
+                <div class="modal-header-actions">
+                    <button type="button" class="btn btn-sm btn-ghost" id="summaryPreviewBtn">▶ 站内播放</button>
+                    <a class="btn btn-sm btn-primary" id="summaryOpenBili" href="#" target="_blank" rel="noopener noreferrer">打开原页 ↗</a>
+                    <button type="button" class="icon-btn" data-close-modal="summaryModal" aria-label="关闭">✕</button>
+                </div>
+            </div>
+            <div class="modal-body" id="summaryModalBody">
+                <div class="summary-loading">正在请求 B 站官方 AI 摘要...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Account & Cookie Modal -->
+    <div class="modal-backdrop hidden" id="authModal" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+        <div class="modal modal-md">
+            <div class="modal-header">
+                <h3 id="authModalTitle">B 站账号与 Cookie 管理</h3>
+                <button type="button" class="icon-btn" data-close-modal="authModal" aria-label="关闭">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="account-status-card" id="accountStatusCard">
+                    <div class="account-status-left">
+                        <img class="account-avatar hidden" id="modalAuthAvatar" alt="" referrerpolicy="no-referrer">
+                        <div>
+                            <div class="account-name" id="modalAuthName">检测中...</div>
+                            <div class="account-desc" id="modalAuthDesc"></div>
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-ghost" id="recheckAuthBtn">重新检测</button>
+                </div>
+
+                <div class="refresh-status-card" id="refreshStatusCard">
+                    <div class="refresh-status-info">
+                        <div class="refresh-status-title">
+                            <span class="refresh-badge" id="refreshBadge">自动续期</span>
+                            <span id="refreshSummary">正在检测续期状态...</span>
+                        </div>
+                        <div class="account-desc" id="refreshMeta"></div>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-ghost" id="manualRefreshCheckBtn">立即检测续期</button>
+                </div>
+
+                <div class="tabs">
+                    <button type="button" class="tab-btn active" data-auth-tab="qr">📱 扫码登录 (推荐)</button>
+                    <button type="button" class="tab-btn" data-auth-tab="cookie">🔑 手动粘贴 Cookie</button>
+                </div>
+
+                <div class="tab-panel" id="authTabQr">
+                    <div class="qr-stage">
+                        <div class="qr-box" id="qrBox">
+                            <span class="muted-hint">点击下方按钮生成二维码</span>
+                        </div>
+                        <div class="qr-status" id="qrStatus">使用哔哩哔哩手机 App 扫描二维码，登录后将自动写入本地 private/cookie.txt</div>
+                        <button type="button" class="btn btn-primary btn-sm" id="refreshQrBtn">生成 / 刷新二维码</button>
+                    </div>
+                </div>
+
+                <div class="tab-panel hidden" id="authTabCookie">
+                    <p class="form-help">
+                        打开 <a href="https://www.bilibili.com" target="_blank" rel="noopener noreferrer">bilibili.com</a>
+                        登录后，按 F12 → Network → 任意请求 → 复制请求头中的 <code>cookie</code> 值粘贴到下方（自动去除换行和前缀）。
+                    </p>
+                    <textarea
+                        id="cookieInput"
+                        class="textarea-control"
+                        rows="5"
+                        placeholder="SESSDATA=...; bili_jct=...; DedeUserID=...; buvid3=..."
+                    ></textarea>
+                    <div class="optional-field">
+                        <label class="form-help" for="refreshTokenInput">
+                            可选：<code>refresh_token</code>（控制台执行 <code>localStorage.ac_time_value</code> 获取，填了也能开启自动续期；扫码登录会自动获取无需手填）
+                        </label>
+                        <input
+                            type="text"
+                            id="refreshTokenInput"
+                            class="text-input"
+                            placeholder="留空即可，或粘贴 32 位 ac_time_value"
+                            autocomplete="off"
+                        >
+                    </div>
+                    <div class="form-actions">
+                        <button type="button" class="btn btn-primary" id="saveCookieBtn">保存并验证 Cookie</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings & Blocklist Modal -->
+    <div class="modal-backdrop hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+        <div class="modal modal-md">
+            <div class="modal-header">
+                <h3 id="settingsModalTitle">偏好设置与内容过滤</h3>
+                <button type="button" class="icon-btn" data-close-modal="settingsModal" aria-label="关闭">✕</button>
+            </div>
+            <div class="modal-body settings-stack">
+                <div class="setting-row">
+                    <div>
+                        <div class="setting-label">每批抓取页数</div>
+                        <div class="setting-desc">每页约 30 个视频（建议 2~4 页，兼顾速度与风控安全）</div>
+                    </div>
+                    <select id="pagesPerBatchSelect" class="select-control">
+                        <option value="1">1 页 (~30个)</option>
+                        <option value="2">2 页 (~60个)</option>
+                        <option value="3" selected>3 页 (~85个)</option>
+                        <option value="4">4 页 (~115个)</option>
+                        <option value="5">5 页 (~140个)</option>
+                    </select>
+                </div>
+
+                <div class="setting-row">
+                    <div>
+                        <div class="setting-label">点击视频卡片默认行为</div>
+                        <div class="setting-desc">任何模式下都可用 Enter 打开原页、Space/P 站内预览</div>
+                    </div>
+                    <select id="clickModeSelect" class="select-control">
+                        <option value="external">新标签页打开 B 站 (推荐)</option>
+                        <option value="preview">站内弹窗预览播放</option>
+                    </select>
+                </div>
+
+                <div class="setting-row">
+                    <div>
+                        <div class="setting-label">封面悬停雪碧图预览</div>
+                        <div class="setting-desc">鼠标在封面上停留并左右划动即可快进预览视频画面（按需请求）</div>
+                    </div>
+                    <select id="storyboardSelect" class="select-control">
+                        <option value="on">开启 (推荐)</option>
+                        <option value="off">关闭</option>
+                    </select>
+                </div>
+
+                <div class="setting-block">
+                    <div class="setting-row">
+                        <div>
+                            <div class="setting-label">最小时长过滤（默认开启）</div>
+                            <div class="setting-desc">开启后仅展示时长大于设定分钟数的视频，刷新后保持生效（与顶部 &gt; 分 同步）</div>
+                        </div>
+                        <div class="inline-btn-row">
+                            <select id="settingsMinDurationToggle" class="select-control">
+                                <option value="off">关闭</option>
+                                <option value="on">开启</option>
+                            </select>
+                            <input
+                                type="number"
+                                id="settingsMinDurationInput"
+                                class="text-input settings-min-input"
+                                value="2"
+                                min="0.5"
+                                max="600"
+                                step="0.5"
+                                aria-label="最小时长（分钟）"
+                            >
+                            <span class="muted-hint">分钟</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="setting-block">
+                    <div class="setting-label">最小时长豁免标签 / 关键词</div>
+                    <div class="setting-desc">视频的标题、标签、分区、推荐语或 UP 主包含这些词时，无视最小时长限制（如：手书、AMV、鬼畜、MV）</div>
+                    <div class="inline-input-row">
+                        <input type="text" id="exemptTagInput" class="text-input" placeholder="输入豁免标签或关键词后回车添加…">
+                        <button type="button" class="btn btn-sm btn-primary" id="addExemptTagBtn">添加</button>
+                    </div>
+                    <div class="tag-list" id="exemptTagList"></div>
+                </div>
+
+                <div class="setting-block">
+                    <div class="setting-label">屏蔽标题关键词</div>
+                    <div class="setting-desc">包含这些关键词的视频会自动隐藏（本地持久化）</div>
+                    <div class="inline-input-row">
+                        <input type="text" id="blockKeywordInput" class="text-input" placeholder="输入关键词后回车添加…">
+                        <button type="button" class="btn btn-sm btn-primary" id="addBlockKeywordBtn">添加</button>
+                    </div>
+                    <div class="tag-list" id="blockKeywordList"></div>
+                </div>
+
+                <div class="setting-block">
+                    <div class="setting-label">已屏蔽 UP 主</div>
+                    <div class="setting-desc">可在任意卡片右上角点击 ✕ 快捷屏蔽该 UP 主</div>
+                    <div class="tag-list" id="blockUpList"></div>
+                </div>
+
+                <div class="setting-row setting-danger-zone">
+                    <div>
+                        <div class="setting-label">历史与去重缓存</div>
+                        <div class="setting-desc" id="cacheStatsText">已看记录: 0 条 · 后端去重池: 0 条</div>
+                    </div>
+                    <div class="inline-btn-row">
+                        <button type="button" class="btn btn-sm btn-ghost" id="clearWatchedBtn">清空已看</button>
+                        <button type="button" class="btn btn-sm btn-ghost" id="resetSeenBtn">重置后端去重</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mobile Remote Modal -->
+    <div class="modal-backdrop hidden" id="remoteModal" role="dialog" aria-modal="true" aria-labelledby="remoteModalTitle">
+        <div class="modal modal-sm">
+            <div class="modal-header">
+                <h3 id="remoteModalTitle">📱 手机免坐标遥控器</h3>
+                <button type="button" class="icon-btn" data-close-modal="remoteModal" aria-label="关闭">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="qr-stage">
+                    <div class="qr-box" id="remoteQrBox"><span class="muted-hint">生成中...</span></div>
+                    <div class="qr-status" id="remoteUrlText"></div>
+                    <div class="muted-hint" id="remoteStatusText"></div>
+                    <div class="muted-hint">手机连接同一 WiFi 扫码即可，遥控页面会实时显示电脑当前选中的视频</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Shortcuts Help Modal -->
+    <div class="modal-backdrop hidden" id="helpModal" role="dialog" aria-modal="true" aria-labelledby="helpModalTitle">
+        <div class="modal modal-sm">
+            <div class="modal-header">
+                <h3 id="helpModalTitle">键盘快捷键</h3>
+                <button type="button" class="icon-btn" data-close-modal="helpModal" aria-label="关闭">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="shortcut-list">
+                    <div class="shortcut-item"><span>切换频道（推荐/破茧/动态/热门/稍后再看）</span><span class="keys"><kbd>1</kbd> - <kbd>5</kbd></span></div>
+                    <div class="shortcut-item"><span>移动选中视频</span><span class="keys"><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></span></div>
+                    <div class="shortcut-item"><span>新标签打开当前视频</span><span class="keys"><kbd>Enter</kbd></span></div>
+                    <div class="shortcut-item"><span>站内弹窗预览播放</span><span class="keys"><kbd>Space</kbd> / <kbd>P</kbd></span></div>
+                    <div class="shortcut-item"><span>AI 视频摘要一键速览</span><span class="keys"><kbd>I</kbd></span></div>
+                    <div class="shortcut-item"><span>切换下一批视频</span><span class="keys"><kbd>Alt</kbd> + <kbd>M</kbd></span></div>
+                    <div class="shortcut-item"><span>返回上一批视频</span><span class="keys"><kbd>Alt</kbd> + <kbd>B</kbd> / <kbd>[</kbd></span></div>
+                    <div class="shortcut-item"><span>加入 / 移出稍后再看</span><span class="keys"><kbd>S</kbd></span></div>
+                    <div class="shortcut-item"><span>隐藏当前视频</span><span class="keys"><kbd>X</kbd></span></div>
+                    <div class="shortcut-item"><span>聚焦搜索框</span><span class="keys"><kbd>/</kbd></span></div>
+                    <div class="shortcut-item"><span>关闭弹窗 / 退出搜索</span><span class="keys"><kbd>Esc</kbd></span></div>
+                    <div class="shortcut-item"><span>打开手机遥控器二维码</span><span class="keys"><kbd>R</kbd></span></div>
+                    <div class="shortcut-item"><span>打开本快捷键列表</span><span class="keys"><kbd>?</kbd></span></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Watch Later Slide-over Drawer -->
+    <div class="drawer-backdrop hidden" id="watchLaterBackdrop"></div>
+    <aside class="drawer hidden" id="watchLaterDrawer" aria-label="稍后再看清单">
+        <div class="drawer-header">
+            <h3>📌 稍后再看 (<span id="drawerCount">0</span>)</h3>
+            <div class="inline-btn-row">
+                <button type="button" class="btn btn-xs btn-ghost" id="clearWatchLaterBtn">清空</button>
+                <button type="button" class="icon-btn" id="closeDrawerBtn" aria-label="关闭">✕</button>
+            </div>
+        </div>
+        <div class="drawer-body" id="watchLaterList"></div>
+    </aside>
+
+    <!-- Toast Stack -->
+    <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+    <script src="{{ url_for('static', filename='js/app.js', v=asset_v|default(0)) }}"></script>
+</body>
+</html>

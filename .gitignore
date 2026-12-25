@@ -1,0 +1,33 @@
+# Personal & sensitive runtime data (kept in private/)
+private/*
+!private/README.md
+
+# Legacy root locations for personal data & secrets
+cookie.txt
+auth_state.json
+user_data.json
+*.tmp
+.env
+
+# Python / OS / IDE artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.lnk
+
+# Unrelated legacy experiments & large local media files
+*.wav
+*.m4v
+*.mp4
+static/audio/
+Templates/bilibili_my_video.html
+Templates/world-execute-me.html
+Templates/steamshop.html
+Templates/controls.html
+test.py

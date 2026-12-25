@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="referrer" content="no-referrer">
+<title>BiliFeed 手机遥控器</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:#0e1015;color:#eef1f7;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+body{padding:12px 12px 28px;max-width:520px;margin:0 auto}
+button{touch-action:manipulation;font-family:inherit;color:inherit;border:1px solid rgba(255,255,255,.12);background:#1b2030;border-radius:14px;font-size:16px;font-weight:700;cursor:pointer;transition:transform .08s,background .15s}
+button.pressed,button:active{transform:scale(.94);background:#2a3350}
+.status{display:flex;align-items:center;gap:8px;font-size:13px;color:#93a0b8;margin-bottom:10px}
+.dot{width:10px;height:10px;border-radius:50%;background:#ef4444}
+.dot.on{background:#22c55e;box-shadow:0 0 8px #22c55e}
+.dot.wait{background:#f59e0b}
+.card{background:#191d28;border:1px solid rgba(255,255,255,.08);border-radius:14px;overflow:hidden;margin-bottom:12px}
+.thumb{width:100%;aspect-ratio:16/9;background:#0c0e14;object-fit:cover;display:block}
+.card-body{padding:10px 12px}
+.title{font-size:15px;font-weight:700;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.8em}
+.meta{font-size:12.5px;color:#93a0b8;margin-top:4px}
+.pos{font-size:12px;color:#00aeec;margin-top:6px}
+.placeholder{padding:28px 12px;text-align:center;color:#69758d;font-size:14px}
+.channels{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-bottom:12px}
+.channels button{height:44px;font-size:13px;border-radius:10px}
+.channels button.active{background:rgba(0,174,236,.2);border-color:#00aeec;color:#00aeec}
+.dpad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.dpad button{min-height:72px;font-size:26px}
+.dpad .ok{background:linear-gradient(135deg,#fb7299,#f45a8d);border:none;color:#fff;font-size:20px}
+.actions{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.actions button{min-height:64px;font-size:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:4px}
+.actions .primary{background:linear-gradient(135deg,#00aeec,#0095d9);border:none;color:#fff}
+.strip{display:none;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.strip.show{display:grid}
+.strip button{min-height:56px;font-size:15px;background:#2b2146;border-color:#7c3aed}
+</style>
+</head>
+<body>
+<div class="status"><span class="dot wait" id="dot"></span><span id="statusText">连接中…</span></div>
+
+<div class="card" id="card">
+  <img class="thumb" id="thumb" alt="" referrerpolicy="no-referrer" style="display:none">
+  <div class="placeholder" id="placeholder">电脑端暂未选中视频<br>点击下方方向键开始</div>
+  <div class="card-body" id="cardBody" style="display:none">
+    <div class="title" id="vTitle"></div>
+    <div class="meta" id="vMeta"></div>
+    <div class="pos" id="vPos"></div>
+  </div>
+</div>
+
+<div class="channels" id="channels"></div>
+
+<div class="strip" id="strip">
+  <button type="button" data-act="preview_prev">⏮ 上个视频</button>
+  <button type="button" data-act="preview_next">下个视频 ⏭</button>
+</div>
+
+<div class="dpad">
+  <span></span><button type="button" data-act="up">↑</button><span></span>
+  <button type="button" data-act="left">←</button>
+  <button type="button" class="ok" data-act="open">打开</button>
+  <button type="button" data-act="right">→</button>
+  <span></span><button type="button" data-act="down">↓</button><span></span>
+</div>
+
+<div class="actions">
+  <button type="button" data-act="preview"><span>▶</span><span>站内预览</span></button>
+  <button type="button" data-act="summary"><span>✨</span><span>AI速览</span></button>
+  <button type="button" data-act="watch_later"><span>📌</span><span>稍后再看</span></button>
+  <button type="button" data-act="hide"><span>🙈</span><span>隐藏</span></button>
+  <button type="button" data-act="close"><span>✕</span><span>关闭弹窗</span></button>
+  <button type="button" data-act="scroll_top"><span>↑</span><span>回顶部</span></button>
+  <button type="button" data-act="prev"><span>⟵</span><span>上一批</span></button>
+  <button type="button" class="primary" data-act="next"><span>⟶</span><span>下一批</span></button>
+</div>
+
+<script>
+(() => {
+  const CHANNELS = [["rcmd","推荐"],["discovery","破茧"],["following","动态"],["popular","热门"],["toview","稍后"]];
+  const $ = (id) => document.getElementById(id);
+  const chWrap = $("channels");
+  CHANNELS.forEach(([val, label]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.channel = val;
+    b.textContent = label;
+    b.addEventListener("click", () => send("channel", val, b));
+    chWrap.appendChild(b);
+  });
+
+  function send(action, value, btn) {
+    if (navigator.vibrate) navigator.vibrate(15);
+    if (btn) {
+      btn.classList.add("pressed");
+      setTimeout(() => btn.classList.remove("pressed"), 120);
+    }
+    fetch("/api/remote/command", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({action, value})
+    }).catch(() => setStatus("wait", "发送失败，重连中…"));
+  }
+
+  document.querySelectorAll("[data-act]").forEach((b) => {
+    b.addEventListener("click", () => send(b.dataset.act, null, b));
+  });
+
+  function setStatus(kind, text) {
+    $("dot").className = "dot " + kind;
+    $("statusText").textContent = text;
+  }
+
+  function render(st) {
+    if (!st) return;
+    const n = st.desktop_count || 0;
+    if (n > 0) setStatus("on", `已连接电脑 (${n} 个页面)`);
+    else setStatus("wait", "电脑端页面未打开");
+
+    const v = st.focused_video;
+    if (v) {
+      $("placeholder").style.display = "none";
+      $("cardBody").style.display = "block";
+      const img = $("thumb");
+      if (v.pic_thumb) { img.src = v.pic_thumb; img.style.display = "block"; }
+      else img.style.display = "none";
+      $("vTitle").textContent = v.title || "";
+      $("vMeta").textContent = `${v.owner_name || "UP主"} · ${v.duration_str || ""}`;
+      $("vPos").textContent = `第 ${(st.focused_index || 0) + 1}/${st.total_videos || 0} 个 · ${st.batch_meta || ""}`;
+    } else {
+      $("placeholder").style.display = "block";
+      $("cardBody").style.display = "none";
+      $("thumb").style.display = "none";
+      $("placeholder").textContent = st.batch_meta ? `${st.batch_meta}（暂未选中视频，按方向键开始）` : "电脑端暂未选中视频，按方向键开始";
+    }
+
+    chWrap.querySelectorAll("button").forEach((b) => b.classList.toggle("active", b.dataset.channel === st.channel));
+    $("strip").classList.toggle("show", Boolean(st.preview_open));
+  }
+
+  function connect() {
+    const es = new EventSource("/api/remote/stream?role=remote");
+    es.onmessage = (e) => {
+      try {
+        const evt = JSON.parse(e.data);
+        if (evt.type === "state") render(evt.state);
+      } catch (_) {}
+    };
+    es.onerror = () => setStatus("wait", "重连中…");
+  }
+  connect();
+})();
+</script>
+</body>
+</html>
