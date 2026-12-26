@@ -2,9 +2,13 @@
 <html lang="zh-CN" data-theme="dark">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0e1015" id="themeColorMeta">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="referrer" content="no-referrer">
     <title>BiliFeed · B站推荐视频浏览</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icon.svg') }}">
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v=asset_v|default(0)) }}">
 </head>
 <body>
@@ -120,7 +124,7 @@
         </div>
 
         <!-- Filter & Sort Toolbar -->
-        <div class="toolbar">
+        <div class="toolbar" id="filterToolbar">
             <div class="toolbar-inner">
                 <div class="search-box">
                     <span class="search-icon">🔍</span>
@@ -400,6 +404,17 @@
 
                 <div class="setting-row">
                     <div>
+                        <div class="setting-label">Android 端优先唤起 B 站 App</div>
+                        <div class="setting-desc">在 Android 手机点击打开原视频时，尝试直唤哔哩哔哩 App（未安装将自动回落网页）</div>
+                    </div>
+                    <select id="androidAppOpenSelect" class="select-control">
+                        <option value="auto">Android 自动唤起 App (推荐)</option>
+                        <option value="off">始终在浏览器打开</option>
+                    </select>
+                </div>
+
+                <div class="setting-row">
+                    <div>
                         <div class="setting-label">封面悬停雪碧图预览</div>
                         <div class="setting-desc">鼠标在封面上停留并左右划动即可快进预览视频画面（按需请求）</div>
                     </div>
@@ -532,6 +547,32 @@
         </div>
         <div class="drawer-body" id="watchLaterList"></div>
     </aside>
+
+    <!-- Mobile / Android Bottom Dock -->
+    <nav class="mobile-dock" id="mobileDock" aria-label="移动端快捷栏">
+        <button type="button" class="dock-btn" id="mobilePrevBtn" disabled>
+            <span class="dock-icon">←</span>
+            <span class="dock-label">上一批</span>
+        </button>
+        <button type="button" class="dock-btn" id="mobileFilterBtn" aria-expanded="false">
+            <span class="dock-icon">🔍</span>
+            <span class="dock-label">筛选</span>
+            <span class="dock-dot hidden" id="mobileFilterDot"></span>
+        </button>
+        <button type="button" class="dock-btn dock-btn-primary" id="mobileNextBtn">
+            <span class="dock-icon">⚡</span>
+            <span class="dock-label" id="mobileNextLabel">下一批</span>
+        </button>
+        <button type="button" class="dock-btn" id="mobileWatchLaterBtn">
+            <span class="dock-icon">📌</span>
+            <span class="dock-label">稍后</span>
+            <span class="dock-badge hidden" id="mobileWatchLaterBadge">0</span>
+        </button>
+        <button type="button" class="dock-btn" id="mobileSettingsBtn">
+            <span class="dock-icon">⚙</span>
+            <span class="dock-label">设置</span>
+        </button>
+    </nav>
 
     <!-- Toast Stack -->
     <div class="toast-container" id="toastContainer" aria-live="polite"></div>

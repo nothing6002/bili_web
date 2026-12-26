@@ -6,6 +6,7 @@
         theme: "bilifeed.theme",
         density: "bilifeed.density",
         clickMode: "bilifeed.clickMode",
+        androidOpenApp: "bilifeed.androidOpenApp",
         storyboard: "bilifeed.storyboard",
         minDurationMinutes: "bilifeed.minDurationMinutes",
         minDurationActive: "bilifeed.minDurationActive",
@@ -16,6 +17,9 @@
         blockUps: "bilifeed.blockUps",
         bannerDismissed: "bilifeed.bannerDismissed",
     };
+
+    const IS_ANDROID = /Android/i.test(navigator.userAgent || "");
+    const IS_TOUCH = Boolean(window.matchMedia && window.matchMedia("(hover: none), (pointer: coarse)").matches);
 
     const CHANNEL_LIST = ["rcmd", "discovery", "following", "popular", "toview"];
 
@@ -86,6 +90,7 @@
         sort: "default",
         density: localStorage.getItem(STORAGE_KEYS.density) || "medium",
         clickMode: localStorage.getItem(STORAGE_KEYS.clickMode) || "external",
+        androidOpenApp: localStorage.getItem(STORAGE_KEYS.androidOpenApp) || "auto",
         storyboardEnabled: localStorage.getItem(STORAGE_KEYS.storyboard) !== "off",
         minDurationMinutes: (() => {
             const n = Number(localStorage.getItem(STORAGE_KEYS.minDurationMinutes));
@@ -158,6 +163,18 @@
         remoteStatusText: $("remoteStatusText"),
         helpBtn: $("helpBtn"),
         themeBtn: $("themeBtn"),
+        themeColorMeta: $("themeColorMeta"),
+        filterToolbar: $("filterToolbar"),
+
+        mobileDock: $("mobileDock"),
+        mobilePrevBtn: $("mobilePrevBtn"),
+        mobileFilterBtn: $("mobileFilterBtn"),
+        mobileFilterDot: $("mobileFilterDot"),
+        mobileNextBtn: $("mobileNextBtn"),
+        mobileNextLabel: $("mobileNextLabel"),
+        mobileWatchLaterBtn: $("mobileWatchLaterBtn"),
+        mobileWatchLaterBadge: $("mobileWatchLaterBadge"),
+        mobileSettingsBtn: $("mobileSettingsBtn"),
 
         // Channel switcher & Discovery bar
         channelTabs: $("channelTabs"),
@@ -241,6 +258,7 @@
         settingsModal: $("settingsModal"),
         pagesPerBatchSelect: $("pagesPerBatchSelect"),
         clickModeSelect: $("clickModeSelect"),
+        androidAppOpenSelect: $("androidAppOpenSelect"),
         storyboardSelect: $("storyboardSelect"),
         settingsMinDurationToggle: $("settingsMinDurationToggle"),
         settingsMinDurationInput: $("settingsMinDurationInput"),
@@ -368,6 +386,7 @@
             theme: state.theme,
             density: state.density,
             clickMode: state.clickMode,
+            androidOpenApp: state.androidOpenApp,
             storyboardEnabled: state.storyboardEnabled,
             minDurationMinutes: state.minDurationMinutes,
             minDurationActive: state.minDurationActive,
@@ -435,6 +454,10 @@
                         state.clickMode = remote.prefs.clickMode;
                         localStorage.setItem(STORAGE_KEYS.clickMode, state.clickMode);
                     }
+                    if (remote.prefs.androidOpenApp) {
+                        state.androidOpenApp = remote.prefs.androidOpenApp;
+                        localStorage.setItem(STORAGE_KEYS.androidOpenApp, state.androidOpenApp);
+                    }
                     if (typeof remote.prefs.storyboardEnabled === "boolean") {
                         state.storyboardEnabled = remote.prefs.storyboardEnabled;
                         localStorage.setItem(STORAGE_KEYS.storyboard, state.storyboardEnabled ? "on" : "off");
@@ -470,6 +493,9 @@
         state.theme = theme === "light" ? "light" : "dark";
         document.documentElement.setAttribute("data-theme", state.theme);
         localStorage.setItem(STORAGE_KEYS.theme, state.theme);
+        if (els.themeColorMeta) {
+            els.themeColorMeta.setAttribute("content", state.theme === "light" ? "#f3f5f8" : "#0e1015");
+        }
         els.themeBtn.textContent = state.theme === "dark" ? "☀️" : "🌙";
         els.themeBtn.title = state.theme === "dark" ? "切换到浅色主题" : "切换到深色主题";
         if (sync) scheduleUserDataSync({ prefs: currentPrefsSnapshot() });
@@ -544,6 +570,10 @@
         const count = state.watchLater.length;
         els.watchLaterBadge.textContent = String(count);
         els.watchLaterBadge.classList.toggle("hidden", count === 0);
+        if (els.mobileWatchLaterBadge) {
+            els.mobileWatchLaterBadge.textContent = String(count);
+            els.mobileWatchLaterBadge.classList.toggle("hidden", count === 0);
+        }
         els.drawerCount.textContent = String(count);
 
         els.watchLaterList.innerHTML = "";
@@ -577,7 +607,14 @@
             title.target = "_blank";
             title.rel = "noopener noreferrer";
             title.textContent = item.title;
-            title.addEventListener("click", () => markWatched(item.bvid));
+            title.addEventListener("click", (e) => {
+                if (IS_ANDROID && state.androidOpenApp !== "off") {
+                    e.preventDefault();
+                    openVideoExternal({ bvid: item.bvid, uri: item.uri });
+                } else {
+                    markWatched(item.bvid);
+                }
+            });
 
             const meta = document.createElement("div");
             meta.className = "wl-meta";
@@ -591,8 +628,7 @@
             openBtn.className = "btn btn-xs btn-ghost";
             openBtn.textContent = "打开";
             openBtn.addEventListener("click", () => {
-                markWatched(item.bvid);
-                window.open(item.uri, "_blank", "noopener,noreferrer");
+                openVideoExternal({ bvid: item.bvid, uri: item.uri });
             });
 
             const previewBtn = document.createElement("button");
@@ -1070,6 +1106,9 @@
             if (state.clickMode === "preview") {
                 e.preventDefault();
                 openPreviewAt(index);
+            } else if (IS_ANDROID && state.androidOpenApp !== "off") {
+                e.preventDefault();
+                openVideoExternal(video);
             } else {
                 markWatched(video.bvid);
             }
@@ -1155,6 +1194,7 @@
     }
 
     function attachStoryboard(thumbWrap, sbLayer, sbFill, sbTime, video) {
+        if (IS_TOUCH) return;
         let hoverTimer = null;
         let active = false;
         let shotData = null;
@@ -1382,13 +1422,46 @@
         els.summaryModalBody.appendChild(frag);
     }
 
-    function openVideoExternal(video) {
+    function openVideoExternal(video, startSeconds = 0) {
         if (!video) return;
         markWatched(video.bvid);
-        window.open(video.uri, "_blank", "noopener,noreferrer");
+        const webUrl = startSeconds > 0 ? `${video.uri}?t=${Math.floor(startSeconds)}` : video.uri;
+        if (IS_ANDROID && state.androidOpenApp !== "off" && video.bvid) {
+            const deepLink = `bilibili://video/${encodeURIComponent(video.bvid)}`;
+            let appOpened = false;
+            const onVisChange = () => {
+                if (document.hidden) {
+                    appOpened = true;
+                    clearTimeout(fallbackTimer);
+                }
+            };
+            document.addEventListener("visibilitychange", onVisChange, { once: true });
+            const fallbackTimer = setTimeout(() => {
+                document.removeEventListener("visibilitychange", onVisChange);
+                if (!appOpened && !document.hidden) {
+                    window.open(webUrl, "_blank", "noopener,noreferrer");
+                }
+            }, 1200);
+            window.location.href = deepLink;
+            return;
+        }
+        window.open(webUrl, "_blank", "noopener,noreferrer");
+    }
+
+    function updateMobileFilterIndicator() {
+        if (!els.mobileFilterDot) return;
+        const active = Boolean(
+            state.search.trim() ||
+            state.duration !== "all" ||
+            state.hideWatched ||
+            state.highLike ||
+            state.sort !== "default"
+        );
+        els.mobileFilterDot.classList.toggle("hidden", !active);
     }
 
     function renderGrid(resetFocus = true) {
+        updateMobileFilterIndicator();
         if (!state.batch) return;
         const videos = computeFilteredVideos();
         const totalInBatch = state.batch.videos?.length || 0;
@@ -1605,12 +1678,24 @@
 
         els.prevBatchBtn.disabled = !hasPrev || state.isLoadingBatch;
         els.bottomPrevBtn.disabled = !hasPrev || state.isLoadingBatch;
+        if (els.mobilePrevBtn) els.mobilePrevBtn.disabled = !hasPrev || state.isLoadingBatch;
         els.nextBatchBtn.classList.toggle("ready-glow", nextGlow);
         els.bottomNextBtn.classList.toggle("ready-glow", nextGlow);
+        if (els.mobileNextBtn) {
+            els.mobileNextBtn.classList.toggle("ready-glow", nextGlow);
+            els.mobileNextBtn.disabled = Boolean(state.isLoadingBatch);
+        }
 
         if (!state.isLoadingBatch) {
             els.nextBatchLabel.textContent = nextLabel;
             els.bottomNextText.textContent = bottomNext;
+            if (els.mobileNextLabel) {
+                if (ch === "rcmd") {
+                    els.mobileNextLabel.textContent = st?.has_next ? `秒切 (${st.next_count})` : "下一批";
+                } else {
+                    els.mobileNextLabel.textContent = nextLabel;
+                }
+            }
         }
         pushRemoteState();
     }
@@ -1835,6 +1920,20 @@
         }
     }
 
+    function setBatchLoading(loading, shortLabel = "", longLabel = "") {
+        state.isLoadingBatch = loading;
+        els.nextBatchBtn.disabled = loading;
+        els.bottomNextBtn.disabled = loading;
+        if (els.mobileNextBtn) els.mobileNextBtn.disabled = loading;
+        if (loading && shortLabel) {
+            els.nextBatchLabel.textContent = shortLabel;
+            if (els.mobileNextLabel) els.mobileNextLabel.textContent = shortLabel;
+        }
+        if (loading && longLabel) {
+            els.bottomNextText.textContent = longLabel;
+        }
+    }
+
     async function fetchDiscoveryBatch(resetHistory = false) {
         if (state.isLoadingBatch) return;
         const dc = state.channels.discovery;
@@ -1851,11 +1950,7 @@
             return;
         }
 
-        state.isLoadingBatch = true;
-        els.nextBatchBtn.disabled = true;
-        els.bottomNextBtn.disabled = true;
-        els.nextBatchLabel.textContent = "深挖中...";
-        els.bottomNextText.textContent = "正在跨专题筛选高质量硬核视频...";
+        setBatchLoading(true, "深挖中...", "正在跨专题筛选高质量硬核视频...");
         if (resetHistory || !state.batch) renderSkeletons(12);
 
         try {
@@ -1892,9 +1987,7 @@
         } catch {
             showToast("网络异常，无法加载硬核探索", "error");
         } finally {
-            state.isLoadingBatch = false;
-            els.nextBatchBtn.disabled = false;
-            els.bottomNextBtn.disabled = false;
+            setBatchLoading(false);
             updateChannelControlsUI();
         }
     }
@@ -1919,9 +2012,7 @@
             return;
         }
 
-        state.isLoadingBatch = true;
-        els.nextBatchBtn.disabled = true;
-        els.bottomNextBtn.disabled = true;
+        setBatchLoading(true);
         if (reset) renderSkeletons(12);
         try {
             const q = fc.nextOffset ? `?offset=${encodeURIComponent(fc.nextOffset)}` : "";
@@ -1945,9 +2036,7 @@
         } catch {
             showToast("网络异常，获取关注动态失败", "error");
         } finally {
-            state.isLoadingBatch = false;
-            els.nextBatchBtn.disabled = false;
-            els.bottomNextBtn.disabled = false;
+            setBatchLoading(false);
             updateChannelControlsUI();
         }
     }
@@ -1969,9 +2058,7 @@
             return;
         }
 
-        state.isLoadingBatch = true;
-        els.nextBatchBtn.disabled = true;
-        els.bottomNextBtn.disabled = true;
+        setBatchLoading(true);
         if (reset) renderSkeletons(12);
         try {
             const { ok, data } = await apiFetch(`/api/channel/popular?pn=${pc.nextPn}&ps=24`);
@@ -1992,18 +2079,14 @@
         } catch {
             showToast("网络异常，获取热门视频失败", "error");
         } finally {
-            state.isLoadingBatch = false;
-            els.nextBatchBtn.disabled = false;
-            els.bottomNextBtn.disabled = false;
+            setBatchLoading(false);
             updateChannelControlsUI();
         }
     }
 
     async function fetchOfficialToview() {
         if (state.isLoadingBatch) return;
-        state.isLoadingBatch = true;
-        els.nextBatchBtn.disabled = true;
-        els.bottomNextBtn.disabled = true;
+        setBatchLoading(true);
         renderSkeletons(12);
         try {
             const { ok, data } = await apiFetch("/api/channel/toview");
@@ -2022,9 +2105,7 @@
         } catch {
             showToast("网络异常，获取官方稍后再看失败", "error");
         } finally {
-            state.isLoadingBatch = false;
-            els.nextBatchBtn.disabled = false;
-            els.bottomNextBtn.disabled = false;
+            setBatchLoading(false);
             updateChannelControlsUI();
         }
     }
@@ -2117,11 +2198,7 @@
             return;
         }
 
-        state.isLoadingBatch = true;
-        els.nextBatchBtn.disabled = true;
-        els.bottomNextBtn.disabled = true;
-        els.nextBatchLabel.textContent = "加载中...";
-        els.bottomNextText.textContent = "正在拉取下一批视频...";
+        setBatchLoading(true, "加载中...", "正在拉取下一批视频...");
 
         try {
             const { ok, data } = await apiFetch("/api/feed/next", { method: "POST" });
@@ -2140,9 +2217,7 @@
         } catch {
             showToast("网络请求失败，无法加载下一批", "error");
         } finally {
-            state.isLoadingBatch = false;
-            els.nextBatchBtn.disabled = false;
-            els.bottomNextBtn.disabled = false;
+            setBatchLoading(false);
             if (state.status) updateStatusUI(state.status);
         }
     }
@@ -2822,17 +2897,47 @@
             showToast("已清空本地「稍后再看」", "info");
         });
 
-        els.settingsBtn.addEventListener("click", () => {
+        const openSettingsModal = () => {
             renderBlocklists();
             renderExemptTags();
             syncMinDurationControls();
             updateCacheStats();
             els.clickModeSelect.value = state.clickMode;
+            if (els.androidAppOpenSelect) els.androidAppOpenSelect.value = state.androidOpenApp;
             els.storyboardSelect.value = state.storyboardEnabled ? "on" : "off";
             openModal("settingsModal");
-        });
+        };
+        els.settingsBtn.addEventListener("click", openSettingsModal);
+        if (els.mobilePrevBtn) els.mobilePrevBtn.addEventListener("click", switchToPrevBatch);
+        if (els.mobileNextBtn) els.mobileNextBtn.addEventListener("click", switchToNextBatch);
+        if (els.mobileWatchLaterBtn) els.mobileWatchLaterBtn.addEventListener("click", openDrawer);
+        if (els.mobileSettingsBtn) els.mobileSettingsBtn.addEventListener("click", openSettingsModal);
+        if (els.mobileFilterBtn && els.filterToolbar) {
+            els.mobileFilterBtn.addEventListener("click", () => {
+                const isOpen = els.filterToolbar.classList.toggle("mobile-open");
+                els.mobileFilterBtn.classList.toggle("active", isOpen);
+                els.mobileFilterBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+            });
+        }
         els.remoteBtn.addEventListener("click", openRemoteModal);
         els.helpBtn.addEventListener("click", () => openModal("helpModal"));
+
+        if (els.previewOpenBili) {
+            els.previewOpenBili.addEventListener("click", (e) => {
+                if (IS_ANDROID && state.androidOpenApp !== "off" && state.previewVideo) {
+                    e.preventDefault();
+                    openVideoExternal(state.previewVideo);
+                }
+            });
+        }
+        if (els.summaryOpenBili) {
+            els.summaryOpenBili.addEventListener("click", (e) => {
+                if (IS_ANDROID && state.androidOpenApp !== "off" && state.summaryVideo) {
+                    e.preventDefault();
+                    openVideoExternal(state.summaryVideo);
+                }
+            });
+        }
 
         // Modal close buttons & backdrop clicks
         document.querySelectorAll("[data-close-modal]").forEach((btn) => {
@@ -3006,6 +3111,20 @@
                 "info"
             );
         });
+
+        if (els.androidAppOpenSelect) {
+            els.androidAppOpenSelect.addEventListener("change", () => {
+                state.androidOpenApp = els.androidAppOpenSelect.value;
+                localStorage.setItem(STORAGE_KEYS.androidOpenApp, state.androidOpenApp);
+                scheduleUserDataSync({ prefs: currentPrefsSnapshot() });
+                showToast(
+                    state.androidOpenApp === "off"
+                        ? "Android 端已设为始终在浏览器打开原视频"
+                        : "Android 端点击打开原视频将优先唤起 B 站 App",
+                    "info"
+                );
+            });
+        }
 
         els.storyboardSelect.addEventListener("change", () => {
             state.storyboardEnabled = els.storyboardSelect.value !== "off";

@@ -7,6 +7,7 @@ Then open http://127.0.0.1:5000 in your browser.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import socket
@@ -97,7 +98,7 @@ def _safe_next_url(raw: str) -> str:
 def _enforce_access_gate():
     if not is_gate_enabled():
         return None
-    if request.path in ("/login", "/logout", "/healthz"):
+    if request.path in ("/login", "/logout", "/healthz", "/manifest.webmanifest", "/static/icon.svg"):
         return None
 
     # Seamless QR handoff for /remote?token=...
@@ -128,6 +129,33 @@ def _enforce_access_gate():
 @app.route("/healthz", methods=["GET"])
 def healthz():
     return jsonify({"ok": True, "cloud_mode": CLOUD_MODE})
+
+
+@app.route("/manifest.webmanifest", methods=["GET"])
+def web_manifest():
+    return Response(
+        json.dumps(
+            {
+                "name": "BiliFeed · B站推荐流",
+                "short_name": "BiliFeed",
+                "start_url": "/",
+                "scope": "/",
+                "display": "standalone",
+                "background_color": "#0e1015",
+                "theme_color": "#0e1015",
+                "icons": [
+                    {
+                        "src": "/static/icon.svg",
+                        "sizes": "any",
+                        "type": "image/svg+xml",
+                        "purpose": "any maskable",
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        mimetype="application/manifest+json",
+    )
 
 
 @app.route("/login", methods=["GET", "POST"])
